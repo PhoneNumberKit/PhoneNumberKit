@@ -366,6 +366,12 @@ final class PartialFormatterTests: XCTestCase {
         XCTAssertEqual(partialFormatter.formatPartial("6502530000"), "(650) 253-0000")
     }
 
+    // The national prefix must be stripped before maxDigits is applied, so the last digit is kept
+    func testUSNumberWithNationalPrefixWithoutPrefixAndMaxDigits() {
+        let partialFormatter = PartialFormatter(utility: utility, defaultRegion: "US", withPrefix: false, maxDigits: 10)
+        XCTAssertEqual(partialFormatter.formatPartial("16502530000"), "(650) 253-0000")
+    }
+
     // 07739555555
     func testUKMobileNumber() {
         let partialFormatter = PartialFormatter(utility: utility, defaultRegion: "GB")
