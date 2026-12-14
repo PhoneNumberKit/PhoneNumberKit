@@ -318,6 +318,60 @@ final class PartialFormatterTests: XCTestCase {
         XCTAssertEqual(partialFormatter.formatPartial(testNumber), "(437) 223-4563")
     }
 
+    // Issues: https://github.com/marmelroy/PhoneNumberKit/issues/231, https://github.com/marmelroy/PhoneNumberKit/issues/543
+    // Input: 16502530000
+    // Expected result: https://libphonenumber.appspot.com/phonenumberparser?number=16502530000&country=US
+    func testUSNumberWithNationalPrefix() {
+        let partialFormatter = PartialFormatter(utility: utility, defaultRegion: "US")
+        XCTAssertEqual(partialFormatter.formatPartial("16502530000"), "1 (650) 253-0000")
+    }
+
+    // 16502530000
+    func testUSNumberWithNationalPrefixAsYouType() {
+        let partialFormatter = PartialFormatter(utility: utility, defaultRegion: "US")
+        var testNumber = "1"
+        XCTAssertEqual(partialFormatter.formatPartial(testNumber), "1")
+        testNumber = "16"
+        XCTAssertEqual(partialFormatter.formatPartial(testNumber), "16")
+        testNumber = "165"
+        XCTAssertEqual(partialFormatter.formatPartial(testNumber), "165")
+        testNumber = "1650"
+        XCTAssertEqual(partialFormatter.formatPartial(testNumber), "1 650")
+        testNumber = "16502"
+        XCTAssertEqual(partialFormatter.formatPartial(testNumber), "1 650-2")
+        testNumber = "165025"
+        XCTAssertEqual(partialFormatter.formatPartial(testNumber), "1 650-25")
+        testNumber = "1650253"
+        XCTAssertEqual(partialFormatter.formatPartial(testNumber), "1 650-253")
+        testNumber = "16502530"
+        XCTAssertEqual(partialFormatter.formatPartial(testNumber), "1 650-2530")
+        testNumber = "165025300"
+        XCTAssertEqual(partialFormatter.formatPartial(testNumber), "1 (650) 253-00")
+        testNumber = "1650253000"
+        XCTAssertEqual(partialFormatter.formatPartial(testNumber), "1 (650) 253-000")
+        testNumber = "16502530000"
+        XCTAssertEqual(partialFormatter.formatPartial(testNumber), "1 (650) 253-0000")
+    }
+
+    // Input: 14372234563
+    // Expected result: https://libphonenumber.appspot.com/phonenumberparser?number=14372234563&country=CA
+    func testCANumberWithNationalPrefix() {
+        let partialFormatter = PartialFormatter(utility: utility, defaultRegion: "CA")
+        XCTAssertEqual(partialFormatter.formatPartial("14372234563"), "1 (437) 223-4563")
+    }
+
+    func testUSNumberWithoutNationalPrefix() {
+        let partialFormatter = PartialFormatter(utility: utility, defaultRegion: "US")
+        XCTAssertEqual(partialFormatter.formatPartial("+16502530000"), "+1 (650) 253-0000")
+        XCTAssertEqual(partialFormatter.formatPartial("6502530000"), "(650) 253-0000")
+    }
+
+    // The national prefix must be stripped before maxDigits is applied, so the last digit is kept
+    func testUSNumberWithNationalPrefixWithoutPrefixAndMaxDigits() {
+        let partialFormatter = PartialFormatter(utility: utility, defaultRegion: "US", withPrefix: false, maxDigits: 10)
+        XCTAssertEqual(partialFormatter.formatPartial("16502530000"), "(650) 253-0000")
+    }
+
     // 07739555555
     func testUKMobileNumber() {
         let partialFormatter = PartialFormatter(utility: utility, defaultRegion: "GB")

@@ -189,10 +189,11 @@ public final class PartialFormatter {
     }
 
     func isNanpaNumberWithNationalPrefix(_ rawNumber: String) -> Bool {
-        guard self.currentMetadata?.countryCode == 1, rawNumber.count > 1 else { return false }
+        // Wait for three digits after the 1, so short inputs such as "121" are left as typed
+        guard self.currentMetadata?.countryCode == 1, rawNumber.count > 3 else { return false }
 
-        let firstCharacter = String(describing: rawNumber.first)
-        let secondCharacter = String(describing: rawNumber[rawNumber.index(rawNumber.startIndex, offsetBy: 1)])
+        let firstCharacter = rawNumber[rawNumber.startIndex]
+        let secondCharacter = rawNumber[rawNumber.index(after: rawNumber.startIndex)]
         return firstCharacter == "1" && secondCharacter != "0" && secondCharacter != "1"
     }
 
@@ -233,6 +234,7 @@ public final class PartialFormatter {
         var processedNumber = rawNumber
         var startOfNationalNumber = 0
         if self.isNanpaNumberWithNationalPrefix(rawNumber) {
+            startOfNationalNumber = 1
             self.prefixBeforeNationalNumber.append("1 ")
         } else {
             do {
@@ -242,6 +244,7 @@ public final class PartialFormatter {
                     let matches = try regexManager?.matchedStringByRegex(nationalPrefixPattern, string: rawNumber)
                     if let m = matches?.first {
                         startOfNationalNumber = m.count
+                        self.prefixBeforeNationalNumber.append(m)
                     }
                 }
             } catch {
@@ -250,7 +253,6 @@ public final class PartialFormatter {
         }
         let index = rawNumber.index(rawNumber.startIndex, offsetBy: startOfNationalNumber)
         processedNumber = String(rawNumber[index...])
-        self.prefixBeforeNationalNumber.append(String(rawNumber[..<index]))
         return processedNumber
     }
 
