@@ -71,9 +71,13 @@ public final class PartialFormatter {
     var currentMetadata: MetadataTerritory?
     var prefixBeforeNationalNumber = String()
     var shouldAddSpaceAfterNationalPrefix = false
+    /// Whether the last number was entered with a plus sign or an IDD
+    var hasInternationalPrefix = false
     /// Whether the international prefix is included when formatting. Configurable like
     /// `defaultRegion` and `maxDigits`; consumed by PhoneNumberKitUI's text field.
     public var withPrefix = true
+    /// Like libphonenumber's AsYouTypeFormatter, wait for this many digits before choosing a format
+    static let minLeadingDigitsLength = 3
     var ignoreIntlNumbers = false
 
     // MARK: Status
@@ -91,25 +95,42 @@ public final class PartialFormatter {
     }
 
     public func nationalNumber(from rawNumber: String) -> String {
-        guard let parser, rawNumber.count <= PhoneNumberConstants.maxInputStringLength else { return rawNumber }
+        self.splitNationalNumber(from: rawNumber).nationalNumber
+    }
+
+    /// Returns the national number, and the digits to format: the national number, or after a plus sign or IDD
+    /// the digits as typed after the country code, which can still include a national prefix.
+    func splitNationalNumber(from rawNumber: String) -> (nationalNumber: String, digitsToFormat: String) {
+        guard let parser, rawNumber.count <= PhoneNumberConstants.maxInputStringLength else { return (rawNumber, rawNumber) }
 
         let iddFreeNumber = self.extractIDD(rawNumber)
+        self.hasInternationalPrefix = iddFreeNumber != rawNumber
         var nationalNumber = parser.normalizePhoneNumber(iddFreeNumber)
         if !self.prefixBeforeNationalNumber.isEmpty {
             nationalNumber = self.extractCountryCallingCode(nationalNumber)
         }
 
-        nationalNumber = self.extractNationalPrefix(nationalNumber)
+        var digitsToFormat: String
+        if self.hasInternationalPrefix {
+            // Like libphonenumber's AsYouTypeFormatter, keep the digits as typed after the country code
+            digitsToFormat = nationalNumber
+            nationalNumber = self.removeNationalPrefixAfterCountryCode(nationalNumber)
+        } else {
+            nationalNumber = self.extractNationalPrefix(nationalNumber)
+            digitsToFormat = nationalNumber
+        }
 
         if let maxDigits {
+            // A national prefix typed after the country code doesn't count towards the limit
             let extra = nationalNumber.count - maxDigits
 
             if extra > 0 {
                 nationalNumber = String(nationalNumber.dropLast(extra))
+                digitsToFormat = String(digitsToFormat.dropLast(extra))
             }
         }
 
-        return nationalNumber
+        return (nationalNumber, digitsToFormat)
     }
 
     // MARK: Lifecycle
@@ -128,7 +149,7 @@ public final class PartialFormatter {
         }
         let split = splitNumberAndPausesOrWaits(rawNumber)
 
-        var nationalNumber = self.nationalNumber(from: split.number)
+        var nationalNumber = self.splitNationalNumber(from: split.number).digitsToFormat
         if let formats = availableFormats(nationalNumber) {
             if let formattedNumber = applyFormat(nationalNumber, formats: formats) {
                 nationalNumber = formattedNumber
@@ -140,6 +161,12 @@ public final class PartialFormatter {
                     }
                 }
             }
+        } else if self.usesInternationalFormats, nationalNumber.count >= Self.minLeadingDigitsLength {
+            // Like libphonenumber's AsYouTypeFormatter, leave a number that no format matches unformatted
+            if self.withPrefix {
+                return self.prefixBeforeNationalNumber.filter { $0 != " " } + nationalNumber + split.pausesOrWaits
+            }
+            return nationalNumber + split.pausesOrWaits
         }
 
         var finalNumber = String()
@@ -166,6 +193,7 @@ public final class PartialFormatter {
         self.currentMetadata = self.defaultMetadata
         self.prefixBeforeNationalNumber = String()
         self.shouldAddSpaceAfterNationalPrefix = false
+        self.hasInternationalPrefix = false
     }
 
     // MARK: Formatting Tests
@@ -198,7 +226,7 @@ public final class PartialFormatter {
     }
 
     func isFormatEligible(_ format: MetadataPhoneNumberFormat) -> Bool {
-        guard let phoneFormat = format.format else {
+        guard let phoneFormat = self.formatRule(of: format) else {
             return false
         }
         let validRegex = try? regexManager?.regexWithPattern(PhoneNumberPatterns.eligibleAsYouTypePattern)
@@ -256,6 +284,29 @@ public final class PartialFormatter {
         return processedNumber
     }
 
+    /// Removes a national prefix typed after the country code when the number isn't valid with it but is valid
+    /// without it, so that it doesn't count towards `maxDigits`. Area codes that start like a national prefix are kept.
+    func removeNationalPrefixAfterCountryCode(_ rawNumber: String) -> String {
+        guard let regexManager,
+              let nationalPrefix = currentMetadata?.nationalPrefixForParsing,
+              let generalPattern = currentMetadata?.generalDesc?.nationalNumberPattern else {
+            return rawNumber
+        }
+        let nationalPrefixPattern = "^(?:\(nationalPrefix))"
+        guard let match = try? regexManager.matchedStringByRegex(nationalPrefixPattern, string: rawNumber).first,
+              !match.isEmpty else {
+            return rawNumber
+        }
+        let numberWithoutPrefix = String(rawNumber.dropFirst(match.count))
+        // Digits after maxDigits are dropped, so check the numbers without them
+        let limit = self.maxDigits ?? Int.max
+        guard !regexManager.matchesEntirely(generalPattern, string: String(rawNumber.prefix(limit))),
+              regexManager.matchesEntirely(generalPattern, string: String(numberWithoutPrefix.prefix(limit))) else {
+            return rawNumber
+        }
+        return numberWithoutPrefix
+    }
+
     func extractCountryCallingCode(_ rawNumber: String) -> String {
         var processedNumber = rawNumber
         if rawNumber.isEmpty {
@@ -310,10 +361,12 @@ public final class PartialFormatter {
             if formatList.isEmpty {
                 formatList = metadataManager?.mainTerritory(forCode: metadata.countryCode)?.numberFormats ?? []
             }
-            for format in formatList {
+            let isInternational = self.usesInternationalFormats
+            for format in formatList where !(isInternational && format.intlFormat == "NA") {
                 if self.isFormatEligible(format) {
                     tempPossibleFormats.append(format)
-                    if let leadingDigitPattern = format.leadingDigitsPatterns?.last {
+                    if let leadingDigitPattern = isInternational ?
+                        self.leadingDigitsPattern(of: format, for: rawNumber) : format.leadingDigitsPatterns?.last {
                         if regexManager.stringPositionByRegex(leadingDigitPattern, string: String(rawNumber)) == 0 {
                             possibleFormats.append(format)
                         }
@@ -325,6 +378,10 @@ public final class PartialFormatter {
                 }
             }
             if possibleFormats.isEmpty {
+                // After a plus sign or IDD, don't fall back to formats whose leading digits don't match
+                if isInternational, rawNumber.count >= Self.minLeadingDigitsLength {
+                    return nil
+                }
                 possibleFormats.append(contentsOf: tempPossibleFormats)
             }
             return possibleFormats
@@ -332,10 +389,31 @@ public final class PartialFormatter {
         return nil
     }
 
+    /// Like libphonenumber's AsYouTypeFormatter, a number entered with a plus sign or IDD only uses formats allowed
+    /// internationally. NANPA numbers keep their national formats, such as "(650) 253-0000".
+    var usesInternationalFormats: Bool {
+        self.hasInternationalPrefix && self.currentMetadata?.countryCode != 1
+    }
+
+    /// The international format of a number entered with a plus sign or IDD when there is one, like libphonenumber
+    func formatRule(of format: MetadataPhoneNumberFormat) -> String? {
+        if self.usesInternationalFormats, let intlFormat = format.intlFormat, intlFormat != "NA" {
+            return intlFormat
+        }
+        return format.format
+    }
+
+    /// Like libphonenumber's AsYouTypeFormatter, use a more specific leading digits pattern as more digits are typed
+    func leadingDigitsPattern(of format: MetadataPhoneNumberFormat, for rawNumber: String) -> String? {
+        guard let patterns = format.leadingDigitsPatterns, !patterns.isEmpty else { return nil }
+        let index = min(max(rawNumber.count - Self.minLeadingDigitsLength, 0), patterns.count - 1)
+        return patterns[index]
+    }
+
     func applyFormat(_ rawNumber: String, formats: [MetadataPhoneNumberFormat]) -> String? {
         guard let regexManager else { return nil }
         for format in formats {
-            guard let pattern = format.pattern, let formatTemplate = format.format else { continue }
+            guard let pattern = format.pattern, let formatTemplate = self.formatRule(of: format) else { continue }
             let patternRegExp = String(format: PhoneNumberPatterns.formatPattern, arguments: [pattern])
             guard let matches = try? regexManager.regexMatches(patternRegExp, string: rawNumber),
                   !matches.isEmpty else { continue }
@@ -365,7 +443,7 @@ public final class PartialFormatter {
 
     func createFormattingTemplate(_ format: MetadataPhoneNumberFormat, rawNumber: String) -> String? {
         guard var numberPattern = format.pattern,
-              let numberFormat = format.format,
+              let numberFormat = self.formatRule(of: format),
               let regexManager,
               numberPattern.range(of: "|") == nil,
               let characterClassRegex = try? regexManager.regexWithPattern(PhoneNumberPatterns.characterClassPattern),
