@@ -400,13 +400,43 @@ final class PartialFormatterTests: XCTestCase {
 
     // Issue: https://github.com/marmelroy/PhoneNumberKit/issues/887
     // Input: +543876151234
-    // Expected result: https://libphonenumber.appspot.com/phonenumberparser?number=%2B543876151234&country=AR
+    // Expected result: the as-you-type output of libphonenumber's JavaScript demo for region AR
     func testARNumberMatchingNationalPrefixPatternAfterCountryCode() {
         let partialFormatter = PartialFormatter(utility: utility, defaultRegion: "AR")
-        XCTAssertEqual(partialFormatter.formatPartial("+543876151234"), "+54 387 615-1234")
-        partialFormatter.withPrefix = false
+        var testNumber = "+543"
+        XCTAssertEqual(partialFormatter.formatPartial(testNumber), "+54 3")
+        testNumber = "+5438"
+        XCTAssertEqual(partialFormatter.formatPartial(testNumber), "+54 38")
+        testNumber = "+54387"
+        XCTAssertEqual(partialFormatter.formatPartial(testNumber), "+54 387")
+        testNumber = "+543876"
+        XCTAssertEqual(partialFormatter.formatPartial(testNumber), "+54 3876")
+        testNumber = "+5438761"
+        XCTAssertEqual(partialFormatter.formatPartial(testNumber), "+54 387 61")
+        testNumber = "+54387615"
+        XCTAssertEqual(partialFormatter.formatPartial(testNumber), "+54 387 615")
+        testNumber = "+543876151"
+        XCTAssertEqual(partialFormatter.formatPartial(testNumber), "+54 387 615-1")
+        testNumber = "+5438761512"
+        XCTAssertEqual(partialFormatter.formatPartial(testNumber), "+54 387 615-12")
+        testNumber = "+54387615123"
+        XCTAssertEqual(partialFormatter.formatPartial(testNumber), "+54 387 615-123")
+        testNumber = "+543876151234"
+        XCTAssertEqual(partialFormatter.formatPartial(testNumber), "+54 387 615-1234")
+    }
+
+    // An international format is used after a plus sign: Argentina's national format for mobiles adds a 15
+    func testARMobileNumberUsesInternationalFormat() {
+        let partialFormatter = PartialFormatter(utility: utility, defaultRegion: "AR")
+        XCTAssertEqual(partialFormatter.formatPartial("+54911234"), "+54 9 11 234")
+        XCTAssertEqual(partialFormatter.formatPartial("+5491123456789"), "+54 9 11 2345-6789")
+    }
+
+    func testARNumberMatchingNationalPrefixPatternAfterCountryCodeWithoutPrefix() {
+        let partialFormatter = PartialFormatter(utility: utility, defaultRegion: "AR", withPrefix: false)
         XCTAssertEqual(partialFormatter.formatPartial("+543876151234"), "387 615-1234")
-        XCTAssertEqual(partialFormatter.formatPartial("+54387615"), "38-7615")
+        XCTAssertEqual(partialFormatter.formatPartial("+54387615"), "387 615")
+        XCTAssertEqual(partialFormatter.nationalNumber(from: "+543876151234"), "3876151234")
     }
 
     // Without a plus sign or IDD, the national prefix is still removed
@@ -422,10 +452,48 @@ final class PartialFormatterTests: XCTestCase {
         XCTAssertEqual(partialFormatter.nationalNumber(from: "07911123456"), "7911123456")
     }
 
-    // A national prefix typed after the country code is kept as typed, as libphonenumber's AsYouTypeFormatter does
-    func testNationalPrefixAfterCountryCodeIsKept() {
+    // A national prefix typed after the country code is left unformatted, as no format matches it
+    // Input: +4407911123456
+    // Expected result: the as-you-type output of libphonenumber's JavaScript demo for region GB
+    func testNationalPrefixAfterCountryCodeIsLeftUnformatted() {
         let partialFormatter = PartialFormatter(utility: utility, defaultRegion: "GB")
-        XCTAssertEqual(partialFormatter.formatPartial("+4407911123456"), "+44 07911123456")
+        var testNumber = "+440"
+        XCTAssertEqual(partialFormatter.formatPartial(testNumber), "+44 0")
+        testNumber = "+4407"
+        XCTAssertEqual(partialFormatter.formatPartial(testNumber), "+44 07")
+        testNumber = "+44079"
+        XCTAssertEqual(partialFormatter.formatPartial(testNumber), "+44079")
+        testNumber = "+4407911"
+        XCTAssertEqual(partialFormatter.formatPartial(testNumber), "+4407911")
+        testNumber = "+440791112345"
+        XCTAssertEqual(partialFormatter.formatPartial(testNumber), "+440791112345")
+        testNumber = "+4407911123456"
+        XCTAssertEqual(partialFormatter.formatPartial(testNumber), "+4407911123456")
+        XCTAssertEqual(partialFormatter.nationalNumber(from: testNumber), "7911123456")
+
+        // Without the prefix, the same digits are shown
+        partialFormatter.withPrefix = false
+        XCTAssertEqual(partialFormatter.formatPartial(testNumber), "07911123456")
+        XCTAssertEqual(partialFormatter.nationalNumber(from: testNumber), "7911123456")
+    }
+
+    // A national prefix typed after the country code doesn't count towards maxDigits
+    func testNationalPrefixAfterCountryCodeWithMaxDigits() {
+        let partialFormatter = PartialFormatter(utility: utility, defaultRegion: "GB", maxDigits: 10)
+        XCTAssertEqual(partialFormatter.nationalNumber(from: "+4407911123456"), "7911123456")
+        XCTAssertEqual(partialFormatter.formatPartial("+4407911123456"), "+4407911123456")
+        // A digit typed after the limit is dropped, not the last subscriber digit
+        XCTAssertEqual(partialFormatter.nationalNumber(from: "+44079111234567"), "7911123456")
+        XCTAssertEqual(partialFormatter.formatPartial("+44079111234567"), "+4407911123456")
+        XCTAssertEqual(partialFormatter.formatPartial("+4479111234567"), "+44 7911 123456")
+
+        // Leading digits that aren't a national prefix are kept
+        let ruFormatter = PartialFormatter(utility: utility, defaultRegion: "RU", maxDigits: 10)
+        XCTAssertEqual(ruFormatter.nationalNumber(from: "+78123456789"), "8123456789")
+        XCTAssertEqual(ruFormatter.formatPartial("+781234567890"), "+7 812 345-67-89")
+        let arFormatter = PartialFormatter(utility: utility, defaultRegion: "AR", maxDigits: 10)
+        XCTAssertEqual(arFormatter.nationalNumber(from: "+543876151234"), "3876151234")
+        XCTAssertEqual(arFormatter.formatPartial("+5438761512345"), "+54 387 615-1234")
     }
 
     // 07739555555
