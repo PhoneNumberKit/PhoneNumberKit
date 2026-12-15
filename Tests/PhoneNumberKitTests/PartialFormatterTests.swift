@@ -372,6 +372,62 @@ final class PartialFormatterTests: XCTestCase {
         XCTAssertEqual(partialFormatter.formatPartial("16502530000"), "(650) 253-0000")
     }
 
+    // St Petersburg's area code 812 starts with Russia's national prefix 8
+    // Input: +78123456789
+    // Expected result: https://libphonenumber.appspot.com/phonenumberparser?number=%2B78123456789&country=RU
+    func testRUNumberWithAreaCodeStartingWithNationalPrefix() {
+        let partialFormatter = PartialFormatter(utility: utility, defaultRegion: "RU")
+        var testNumber = "+78"
+        XCTAssertEqual(partialFormatter.formatPartial(testNumber), "+7 8")
+        testNumber = "+781"
+        XCTAssertEqual(partialFormatter.formatPartial(testNumber), "+7 81")
+        testNumber = "+7812"
+        XCTAssertEqual(partialFormatter.formatPartial(testNumber), "+7 812")
+        testNumber = "+781234"
+        XCTAssertEqual(partialFormatter.formatPartial(testNumber), "+7 812 34")
+        testNumber = "+78123456"
+        XCTAssertEqual(partialFormatter.formatPartial(testNumber), "+7 812 345-6")
+        testNumber = "+78123456789"
+        XCTAssertEqual(partialFormatter.formatPartial(testNumber), "+7 812 345-67-89")
+    }
+
+    func testRUNumberWithAreaCodeStartingWithNationalPrefixWithoutPrefix() {
+        let partialFormatter = PartialFormatter(utility: utility, defaultRegion: "RU", withPrefix: false)
+        XCTAssertEqual(partialFormatter.formatPartial("+78123456789"), "812 345-67-89")
+        XCTAssertEqual(partialFormatter.nationalNumber(from: "+78123456789"), "8123456789")
+        XCTAssertEqual(PartialFormatter(utility: utility, defaultRegion: "RU").nationalNumber(from: "+78123456789"), "8123456789")
+    }
+
+    // Issue: https://github.com/marmelroy/PhoneNumberKit/issues/887
+    // Input: +543876151234
+    // Expected result: https://libphonenumber.appspot.com/phonenumberparser?number=%2B543876151234&country=AR
+    func testARNumberMatchingNationalPrefixPatternAfterCountryCode() {
+        let partialFormatter = PartialFormatter(utility: utility, defaultRegion: "AR")
+        XCTAssertEqual(partialFormatter.formatPartial("+543876151234"), "+54 387 615-1234")
+        partialFormatter.withPrefix = false
+        XCTAssertEqual(partialFormatter.formatPartial("+543876151234"), "387 615-1234")
+        XCTAssertEqual(partialFormatter.formatPartial("+54387615"), "38-7615")
+    }
+
+    // Without a plus sign or IDD, the national prefix is still removed
+    func testNationalPrefixIsRemovedFromNationalNumbers() {
+        XCTAssertEqual(PartialFormatter(utility: utility, defaultRegion: "RU").formatPartial("88123456789"), "8 812 345-67-89")
+        XCTAssertEqual(PartialFormatter(utility: utility, defaultRegion: "RU", withPrefix: false).formatPartial("88123456789"), "812 345-67-89")
+        XCTAssertEqual(PartialFormatter(utility: utility, defaultRegion: "GB", withPrefix: false).formatPartial("07911123456"), "7911 123456")
+
+        // Also when the same formatter has just formatted a number, as a text field does
+        let partialFormatter = PartialFormatter(utility: utility, defaultRegion: "GB")
+        XCTAssertEqual(partialFormatter.formatPartial("+447911123456"), "+44 7911 123456")
+        XCTAssertEqual(partialFormatter.formatPartial("07911123456"), "07911 123456")
+        XCTAssertEqual(partialFormatter.nationalNumber(from: "07911123456"), "7911123456")
+    }
+
+    // A national prefix typed after the country code is kept as typed, as libphonenumber's AsYouTypeFormatter does
+    func testNationalPrefixAfterCountryCodeIsKept() {
+        let partialFormatter = PartialFormatter(utility: utility, defaultRegion: "GB")
+        XCTAssertEqual(partialFormatter.formatPartial("+4407911123456"), "+44 07911123456")
+    }
+
     // 07739555555
     func testUKMobileNumber() {
         let partialFormatter = PartialFormatter(utility: utility, defaultRegion: "GB")

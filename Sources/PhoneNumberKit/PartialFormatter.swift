@@ -94,12 +94,16 @@ public final class PartialFormatter {
         guard let parser, rawNumber.count <= PhoneNumberConstants.maxInputStringLength else { return rawNumber }
 
         let iddFreeNumber = self.extractIDD(rawNumber)
+        // Like libphonenumber, only look for a national prefix when no plus sign or IDD was entered
+        let hasInternationalPrefix = iddFreeNumber != rawNumber
         var nationalNumber = parser.normalizePhoneNumber(iddFreeNumber)
         if !self.prefixBeforeNationalNumber.isEmpty {
             nationalNumber = self.extractCountryCallingCode(nationalNumber)
         }
 
-        nationalNumber = self.extractNationalPrefix(nationalNumber)
+        if !hasInternationalPrefix {
+            nationalNumber = self.extractNationalPrefix(nationalNumber)
+        }
 
         if let maxDigits {
             let extra = nationalNumber.count - maxDigits
