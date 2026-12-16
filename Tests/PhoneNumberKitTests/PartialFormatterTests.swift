@@ -882,4 +882,46 @@ final class PartialFormatterTests: XCTestCase {
         XCTAssertEqual(partialFormatter.formatPartial(testNumber), testNumber)
         XCTAssertEqual(partialFormatter.nationalNumber(from: testNumber), testNumber)
     }
+
+    // A text field calls nationalNumber(from:) with the text it has just formatted
+    func testNationalNumberAfterFormattingNumberWithNationalPrefix() {
+        let ruFormatter = PartialFormatter(utility: utility, defaultRegion: "RU")
+        XCTAssertEqual(ruFormatter.formatPartial("88123456789"), "8 812 345-67-89")
+        XCTAssertEqual(ruFormatter.nationalNumber(from: "8 812 345-67-89"), "8123456789")
+        XCTAssertEqual(ruFormatter.currentRegion, "RU")
+
+        let kzFormatter = PartialFormatter(utility: utility, defaultRegion: "KZ")
+        XCTAssertEqual(kzFormatter.formatPartial("87012345678"), "8 701 234 5678")
+        XCTAssertEqual(kzFormatter.nationalNumber(from: "8 701 234 5678"), "7012345678")
+
+        let byFormatter = PartialFormatter(utility: utility, defaultRegion: "BY")
+        XCTAssertEqual(byFormatter.formatPartial("880291234567"), "8 802 9123 4567")
+        XCTAssertEqual(byFormatter.nationalNumber(from: "8 802 9123 4567"), "80291234567")
+        XCTAssertEqual(byFormatter.currentRegion, "BY")
+    }
+
+    func testNationalNumberAfterFormattingInternationalNumber() {
+        let partialFormatter = PartialFormatter(utility: utility, defaultRegion: "US")
+        XCTAssertEqual(partialFormatter.formatPartial("+442079460000"), "+44 20 7946 0000")
+        XCTAssertEqual(partialFormatter.currentRegion, "GB")
+        XCTAssertEqual(partialFormatter.nationalNumber(from: "2015550123"), "2015550123")
+        XCTAssertEqual(partialFormatter.currentRegion, "US")
+
+        let ruFormatter = PartialFormatter(utility: utility, defaultRegion: "RU")
+        XCTAssertEqual(ruFormatter.formatPartial("+78123456789"), "+7 812 345-67-89")
+        XCTAssertEqual(ruFormatter.nationalNumber(from: "88123456789"), "8123456789")
+        XCTAssertEqual(ruFormatter.currentRegion, "RU")
+    }
+
+    func testNationalNumberAfterFormattingWithoutPrefix() {
+        let usFormatter = PartialFormatter(utility: utility, defaultRegion: "US", withPrefix: false)
+        XCTAssertEqual(usFormatter.formatPartial("+12015550123"), "(201) 555-0123")
+        XCTAssertEqual(usFormatter.nationalNumber(from: "(201) 555-0123"), "2015550123")
+        XCTAssertEqual(usFormatter.currentRegion, "US")
+
+        let gbFormatter = PartialFormatter(utility: utility, defaultRegion: "GB", withPrefix: false)
+        XCTAssertEqual(gbFormatter.formatPartial("07911123456"), "7911 123456")
+        XCTAssertEqual(gbFormatter.nationalNumber(from: "7911 123456"), "7911123456")
+        XCTAssertEqual(gbFormatter.currentRegion, "GB")
+    }
 }

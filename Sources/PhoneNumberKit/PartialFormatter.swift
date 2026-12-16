@@ -95,7 +95,9 @@ public final class PartialFormatter {
     }
 
     public func nationalNumber(from rawNumber: String) -> String {
-        self.splitNationalNumber(from: rawNumber).nationalNumber
+        // Don't reuse the prefix and region found by the previous call, like formatPartial
+        self.resetVariables()
+        return self.splitNationalNumber(from: rawNumber).nationalNumber
     }
 
     /// Returns the national number, and the digits to format: the national number, or after a plus sign or IDD
