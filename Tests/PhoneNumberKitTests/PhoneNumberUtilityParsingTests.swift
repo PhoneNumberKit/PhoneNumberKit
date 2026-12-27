@@ -280,6 +280,44 @@ final class PhoneNumberUtilityParsingTests: XCTestCase {
         XCTAssertEqual(phoneNumberE164Format1, "+971500500550")
     }
 
+    /// Inputs and expected number from libphonenumber's PhoneNumberUtilTest.testParseNonAscii
+    func testUSNumberWithFullWidthCharacters() throws {
+        let testNumbers = [
+            // Only the plus sign is full-width
+            "＋1 (650) 253-0000",
+            // The whole number, including punctuation, is full-width
+            "＋１\u{3000}（６５０）\u{3000}２５３\u{FF0D}００００",
+            // U+30FC as the dash
+            "＋１\u{3000}（６５０）\u{3000}２５３\u{30FC}００００"
+        ]
+        for testNumber in testNumbers {
+            let phoneNumber = try sut.parse(testNumber, withRegion: "SG")
+            XCTAssertEqual(phoneNumber.countryCode, 1, testNumber)
+            XCTAssertEqual(phoneNumber.nationalNumber, 6_502_530_000, testNumber)
+            XCTAssertNil(phoneNumber.numberExtension, testNumber)
+            XCTAssertEqual(phoneNumber.numberString, testNumber)
+        }
+    }
+
+    func testJPNumberWithFullWidthDigits() throws {
+        // National prefix, country code, international prefix, and mixed with ASCII digits
+        for testNumber in ["０３１２３４５６７８", "＋８１３１２３４５６７８", "０１０８１３１２３４５６７８", "03-１２３４-5678"] {
+            XCTAssertTrue(self.sut.isValidPhoneNumber(testNumber, withRegion: "JP"), testNumber)
+            let phoneNumber = try sut.parse(testNumber, withRegion: "JP")
+            XCTAssertEqual(self.sut.format(phoneNumber, toType: .e164), "+81312345678", testNumber)
+            XCTAssertEqual(self.sut.format(phoneNumber, toType: .national), "03-1234-5678", testNumber)
+            XCTAssertEqual(phoneNumber.type, .fixedLine, testNumber)
+        }
+    }
+
+    func testNumberExtensionWithFullWidthDigits() throws {
+        for testNumber in ["+1 650-253-0000 ext. １２３", "+16502530000;ext=１２３", "＋１６５０２５３００００＃１２３"] {
+            let phoneNumber = try sut.parse(testNumber, withRegion: "US")
+            XCTAssertEqual(phoneNumber.nationalNumber, 6_502_530_000, testNumber)
+            XCTAssertEqual(phoneNumber.numberExtension, "123", testNumber)
+        }
+    }
+
     func testPerformanceSimple() {
         let numberOfParses = 1000
         let startTime = Date()
