@@ -698,6 +698,55 @@ final class PartialFormatterTests: XCTestCase {
         XCTAssertEqual(partialFormatter.formatPartial(testNumber), "+971 50 050 0550")
     }
 
+    /// Input: ０３１２３４５６７８ (0312345678)
+    /// Expected result: https://libphonenumber.appspot.com/phonenumberparser?number=0312345678&country=JP
+    func testJPNumberWithFullWidthDigits() {
+        let partialFormatter = PartialFormatter(utility: utility, defaultRegion: "JP")
+        let testNumber = "０３１２３４５６７８"
+        let expected = ["0", "03", "031", "03-12", "03-123", "03-1234", "03-1234-5", "03-1234-56", "03-1234-567", "03-1234-5678"]
+        for (index, result) in expected.enumerated() {
+            XCTAssertEqual(partialFormatter.formatPartial(String(testNumber.prefix(index + 1))), result)
+        }
+        // A text field contains the formatted number when the next digit is typed
+        XCTAssertEqual(partialFormatter.formatPartial("03-12３"), "03-123")
+        XCTAssertEqual(partialFormatter.formatPartial("03-1234-567８"), "03-1234-5678")
+    }
+
+    /// Input: ＋８１３１２３４５６７８ (+81312345678)
+    /// Expected result: https://libphonenumber.appspot.com/phonenumberparser?number=%2B81312345678&country=US
+    func testJPNumberWithFullWidthPlusSign() {
+        let partialFormatter = PartialFormatter(utility: utility, defaultRegion: "US")
+        let testNumber = "＋８１３１２３４５６７８"
+        let expected = ["+8", "+81", "+81 3", "+81 31", "+81 3-12", "+81 3-123", "+81 3-1234", "+81 3-1234-5", "+81 3-1234-56", "+81 3-1234-567", "+81 3-1234-5678"]
+        for (index, result) in expected.enumerated() {
+            XCTAssertEqual(partialFormatter.formatPartial(String(testNumber.prefix(index + 2))), result)
+        }
+        XCTAssertEqual(partialFormatter.currentRegion, "JP")
+        XCTAssertEqual(partialFormatter.formatPartial("＋81312345678"), "+81 3-1234-5678")
+
+        partialFormatter.withPrefix = false
+        XCTAssertEqual(partialFormatter.formatPartial(testNumber), "3-1234-5678")
+        XCTAssertEqual(PartialFormatter(utility: utility, defaultRegion: "US").nationalNumber(from: testNumber), "312345678")
+    }
+
+    func testInternationalPrefixWithNonASCIIDigits() {
+        let jpFormatter = PartialFormatter(utility: utility, defaultRegion: "JP")
+        XCTAssertEqual(jpFormatter.formatPartial("０１０１６５０２５３００００"), "010 1 (650) 253-0000")
+        XCTAssertEqual(jpFormatter.currentRegion, "US")
+
+        let aeFormatter = PartialFormatter(utility: utility, defaultRegion: "AE")
+        XCTAssertEqual(aeFormatter.formatPartial("٠٠٩٧١٥٠٠٥٠٠٥٥٠"), "00 971 50 050 0550")
+        XCTAssertEqual(aeFormatter.formatPartial("۰۰۹۷۱۵۰۰۵۰۰۵۵۰"), "00 971 50 050 0550")
+    }
+
+    func testPausesAndWaitsWithFullWidthDigits() {
+        let partialFormatter = PartialFormatter(utility: utility, defaultRegion: "JP")
+        XCTAssertEqual(partialFormatter.formatPartial("０３１２３４５６７８,１２３"), "03-1234-5678,123")
+        XCTAssertEqual(partialFormatter.formatPartial("０３１２３４５６７８;１２３"), "03-1234-5678;123")
+        // Other characters after a pause are kept as typed
+        XCTAssertEqual(partialFormatter.formatPartial("０３１２３４５６７８;Ext １２３"), "03-1234-5678;Ext 123")
+    }
+
     func testWithPrefixDisabled() {
         let partialFormatter = PartialFormatter(utility: utility, defaultRegion: "CZ")
         partialFormatter.withPrefix = false

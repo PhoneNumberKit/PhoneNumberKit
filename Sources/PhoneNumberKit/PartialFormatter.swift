@@ -103,6 +103,8 @@ public final class PartialFormatter {
     func splitNationalNumber(from rawNumber: String) -> (nationalNumber: String, digitsToFormat: String) {
         guard let parser, rawNumber.count <= PhoneNumberConstants.maxInputStringLength else { return (rawNumber, rawNumber) }
 
+        // nationalNumber(from:) passes the number as typed
+        let rawNumber = self.replaceNonASCIIDigitsAndPlusSign(in: rawNumber)
         let iddFreeNumber = self.extractIDD(rawNumber)
         self.hasInternationalPrefix = iddFreeNumber != rawNumber
         var nationalNumber = parser.normalizePhoneNumber(iddFreeNumber)
@@ -147,7 +149,8 @@ public final class PartialFormatter {
         guard self.isValidRawNumber(rawNumber) else {
             return rawNumber
         }
-        let split = splitNumberAndPausesOrWaits(rawNumber)
+        // Replace the digits before splitting, so that the ones after a pause or wait are replaced too
+        let split = splitNumberAndPausesOrWaits(self.replaceNonASCIIDigitsAndPlusSign(in: rawNumber))
 
         var nationalNumber = self.splitNationalNumber(from: split.number).digitsToFormat
         if let formats = availableFormats(nationalNumber) {
@@ -238,6 +241,17 @@ public final class PartialFormatter {
     }
 
     // MARK: Formatting Extractions
+
+    /// Replaces full-width and Arabic digits, and a full-width plus sign, with ASCII ones. The plus sign and IDD are
+    /// only matched in ASCII. Other characters are kept as typed.
+    func replaceNonASCIIDigitsAndPlusSign(in rawNumber: String) -> String {
+        rawNumber.map { character -> String in
+            if PhoneNumberConstants.plusChars.contains(character) {
+                return "+"
+            }
+            return PhoneNumberPatterns.allNormalizationMappings[String(character)] ?? String(character)
+        }.joined()
+    }
 
     func extractIDD(_ rawNumber: String) -> String {
         var processedNumber = rawNumber
